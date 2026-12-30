@@ -44,6 +44,7 @@ import { QspStats, QspStatsContent } from '../theme-core/stats';
 import { QspView, QspViewImage } from '../theme-core/view';
 import { HtmlLink, Link } from './base/link';
 import { Element } from '../content/element';
+import { isDroppedTag } from '../content/attributes';
 import { QspT } from '../qsp-t';
 import { QspMain, QspMainContent } from '../theme-core/main';
 import { HtmlSelect } from '../theme-core/html/select';
@@ -62,6 +63,7 @@ import { QspGameAuthor, QspGameDescription, QspGameTitle, QspGameVersion } from 
 
 export const defaultTransform: TransformCallback = (node, children) => {
   const tagName = node.tagName.toLowerCase();
+  if (isDroppedTag(tagName)) return null;
   const attributes = extractAttributes(node);
   return (
     <Element tagName={tagName} attrs={attributes}>

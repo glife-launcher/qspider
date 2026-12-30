@@ -76,6 +76,36 @@ const attributesToStyle = (attributes: Attributes, tag: string): Record<string, 
   return style;
 };
 
+// gl: tags game or theme markup must never put in the document. Upstream 2.0's list, plus `link`: a preconnect
+// or dns-prefetch talks to the network and no Content-Security-Policy directive governs it. `style` stays, as
+// upstream: games style themselves.
+const DROPPED_TAGS = new Set([
+  'script',
+  'base',
+  'meta',
+  'embed',
+  'object',
+  'applet',
+  'frame',
+  'frameset',
+  'command',
+  'link',
+]);
+
+/**
+ * The tag's local name, lowercased. Inside <svg> React creates elements with createElementNS, which splits a
+ * qualified name: `svg:script` becomes a script element that runs. The drop and sandbox checks read this name.
+ */
+const localTagName = (tag: string): string => tag.slice(tag.lastIndexOf(':') + 1).toLowerCase();
+
+export const isDroppedTag = (tag: string): boolean => DROPPED_TAGS.has(localTagName(tag));
+
+/**
+ * The name an attribute ends up under in the DOM, as the guards compare it: dashed names are camelCased below and
+ * HTML lowercases them again, so `-onclick` and `s-andbox` become `onclick` and `sandbox`.
+ */
+const guardedName = (name: string): string => name.replace(/-/g, '').toLowerCase();
+
 const supportedEvents = ['click', 'mouseenter', 'mouseleave', 'contextmenu', 'dblclick', 'wheel'];
 const eventsMap: Record<string, keyof EventAttributes> = {
   click: 'onClick',
@@ -102,7 +132,7 @@ export const useAttributes = <Tag extends keyof JSX.IntrinsicElements>(
   } = attributes;
 
   for (const [key, value] of Object.entries(attrs)) {
-    if (key.startsWith('on')) continue;
+    if (guardedName(key).startsWith('on')) continue;
     if (key.startsWith('qsp-on')) {
       const code = (value as string).slice(5);
       const [, event] = key.split(':');
@@ -132,8 +162,14 @@ export const useAttributes = <Tag extends keyof JSX.IntrinsicElements>(
     converted['class'] = converted['className'];
     delete converted['className'];
   }
-  if (tag === 'iframe') {
-    converted['sandbox'] = 'allow-scripts allow-same-origin';
+  if (localTagName(tag) === 'iframe') {
+    // Every spelling goes first: React would set a later `sAndbox` after `sandbox`, and the DOM keeps the last one.
+    // `srcdoc` goes for good: it is a whole document of its own, so a dropped tag (a preconnect <link>) would work
+    // inside it, and `frame-src` does not cover it.
+    for (const key of Object.keys(converted)) {
+      if (['sandbox', 'srcdoc'].includes(guardedName(key))) delete converted[key];
+    }
+    converted['sandbox'] = 'allow-scripts';
   }
   if (qspCommand) {
     converted['onClick'] = (e: MouseEvent): void => {
@@ -153,7 +189,8 @@ export const useAttributes = <Tag extends keyof JSX.IntrinsicElements>(
   }
   const attributeStyles = attributesToStyle(attributes, tag);
   return [
-    tag as Tag,
+    // A component cannot skip its own wrapper, so a dropped tag= becomes an inert span (Element renders nothing).
+    (isDroppedTag(tag) ? 'span' : tag) as Tag,
     {
       ...style,
       ...attributeStyles,

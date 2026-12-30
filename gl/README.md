@@ -2,8 +2,8 @@
 
 This repository is a fork of [QSPFoundation/qspider](https://github.com/QSPFoundation/qspider)
 (MIT). Almost everything of ours lives in files upstream does not have; what
-we changed *inside* upstream's own files is eight small edits in eight files,
-and they are enumerated below rather than described.
+we changed *inside* upstream's own files is a set of small edits in twelve
+files, and they are enumerated below rather than described.
 
 It exists for two reasons.
 
@@ -35,6 +35,19 @@ the engine sleeps on a load until the player says each one is open, and an
 include that could not be fetched left it asleep for good — the previous
 screen's actions stayed on screen wired to the save's. The `open_game` handler
 now warns and lets the load go on without that file (listed below).
+And the markup itself is guarded, because game text, a mod or a save's strings
+are all untrusted HTML to a player that shares an origin with its launcher. The
+guards are upstream 2.0's, carried back to this base: `<script>`, `<base>`,
+`<meta>`, `<embed>`, `<object>`, `<applet>`, `<frame>`, `<frameset>` and
+`<command>` never reach the document, also not through a `tag=` attribute or as
+`svg:script`; a dashed handler (`-onclick`) no longer becomes a live one; an
+`<iframe>` is sandboxed to `allow-scripts` alone; script URLs and `data:` links
+are neutralised in every spelling. Two things go further than upstream:
+`<link>` is dropped too, and with it an iframe's `srcdoc`, which could carry
+one, because a preconnect opens a connection that no Content-Security-Policy
+directive can stop (measured on WebKit); and a failed fetch is no longer retried
+through `proxy.qspider.xyz`, which told a third party what the player was
+loading. `<style>` stays: games style themselves.
 Nothing in any of it knows which game is running: no variable names, no
 setting keys, no location ids. A theme detects it with one integer
 (`window.qspiderGl.contract`, currently **2**) and must keep working on stock
@@ -117,8 +130,12 @@ own directory:
 | `libs/renderer/src/theme-core/css-variables.tsx` | `:root, ` prefixed to the two generated selector strings, so a theme's body-mounted widgets inherit the game's colours — **2 tokens** | 0 |
 | `libs/renderer/src/theme-core/script-links.tsx` | the component body: it now creates the `<script>` imperatively in an effect, because react-dom deliberately builds `<script>` elements that cannot execute. The tag's public shape is unchanged | 0 |
 | `libs/renderer/src/theme-core/stats.tsx` | C15: `<qsp-stats-content>` renders `<GlStatsSections content={content} />` instead of `<Markup content={content} />`; the now-unused `Markup` import is replaced by ours and its lint exemption — **+3 / -2 lines**. With no portal spec set, `GlStatsSections` returns that same `<Markup>` | 0 |
-| `libs/renderer/src/transformers/default-transformers.tsx` | C15: `qsp-actions-list` and `qsp-objects-list` are wrapped in `<GlListPortal slot="…">`, plus one import and its lint exemption at the TOP of the file (upstream's one later commit adds imports near line 57 and entries at the end, so neither hunk meets it) — **2 lines + 2 wraps** | 1 |
+| `libs/renderer/src/transformers/default-transformers.tsx` | C15: `qsp-actions-list` and `qsp-objects-list` are wrapped in `<GlListPortal slot="…">`, plus one import and its lint exemption at the TOP of the file (upstream's one later commit adds imports near line 57 and entries at the end, so neither hunk meets it) — **2 lines + 2 wraps**. Hardening: `defaultTransform` returns `null` for a dropped tag, plus one import — **2 lines** | 1 |
 | `libs/renderer/src/transformers/base/link.tsx` | the rendered exec anchor carries the `exec:` payload verbatim as `data-gl-exec`, because `href` is always `#` and the code is otherwise only in a React handler — **one attribute**, no behaviour change, absent on the action form | 0 |
+| `libs/renderer/src/content/attributes.ts` | hardening: the dropped-tag list and `isDroppedTag`, the dash-blind `on*` check, the iframe sandbox, a dropped `tag=` rendered as an inert `<span>`. Upstream 2.0 has the same checks in `convert-attributes.ts`; on a merge take theirs, add `link` to its list and drop `srcdoc` beside `sandbox` | 5 (rewritten in 2.0) |
+| `libs/renderer/src/content/element.tsx` | hardening: a dropped tag renders nothing — **1 line** and an import name | 3 |
+| `libs/game-state/src/attributes.ts` | hardening: the URL guards for `href`, `xlink:href`, `action`, `formaction` and `src`, upstream 2.0's own code; on a merge take theirs | 8 |
+| `libs/utils/src/fetch.ts` | `fetchProxyFallback` is a plain `fetch`: no retry through `proxy.qspider.xyz`. Upstream 2.0 still has the retry, so this one stays ours | 1 |
 | `apps/player-standalone/src/main.tsx` | one `import '…/gl-bridge/src/gl.css'` and its lint exemption — **2 lines** | 1 |
 | `libs/game-state/src/qsp-api.ts` | the `open_game` handler's body wrapped in a `try`: an include (`isNewGame` false) that cannot be fetched or opened gets a `console.warn` naming the file and the engine's `onOpened()`, so the load goes on without it; a new game file still rejects exactly as upstream. The comment, the `try`, the `catch` block and a second `onOpened()` — **+12 lines**, and the ten-line body re-indented one level (`git diff -w` shows only the twelve). Upstream's two later commits on this file (qsp 5.9.4, the debugger) touch the imports, the API functions, two other handlers and a new `debug` one, not this one: a trial merge of `upstream/main` (2026-10-22) auto-merges the file | 2 |
 
@@ -136,7 +153,8 @@ No upstream file is reformatted, re-ordered or tidied, `package.json` and
 `package-lock.json` are untouched, and nx is not bumped — so an upstream tag
 still merges into `gl-main` with a conflict surface of one JSX list, one
 component body, one attribute, one swapped JSX element, two wrapped transformer
-entries, one `try` around a handler body and four one-line insertions.
+entries, one `try` around a handler body, four one-line insertions and, in
+four more files, the markup and fetch hardening.
 
 **2. The engine export check.** `gl/tools/build-player.sh` swaps our patched
 wasm over the stock one by filename glob and then runs

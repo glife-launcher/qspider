@@ -1,6 +1,6 @@
 import { Attributes } from '@qspider/game-state';
 import React from 'react';
-import { useAttributes } from './attributes';
+import { isDroppedTag, useAttributes } from './attributes';
 // import { useStyle } from '../hooks';
 
 export interface ElementProps {
@@ -71,6 +71,7 @@ export const TAGS_MAP: Record<string, string> = {
 export const Element: React.FC<ElementProps> = ({ attrs = {}, children = null, tagName }) => {
   const tag = tagName in TAGS_MAP ? TAGS_MAP[tagName] : tagName;
   const [Tag, style, attributes] = useAttributes(attrs, tag as keyof JSX.IntrinsicElements);
+  if (isDroppedTag(attrs['tag'] ?? tagName)) return null;
   const selfClose = voidTags.includes(tagName);
   return selfClose ? (
     <Tag style={style} {...attributes} />
